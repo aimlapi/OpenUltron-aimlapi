@@ -11,6 +11,8 @@ API-backed engine over the DuckDuckGo HTML scrape:
 * ``FIRECRAWL_API_KEY`` set, or ``FIRECRAWL_API_URL`` pointing at a
   self-hosted instance → Firecrawl, which also returns URL lookups (including
   PDFs) as markdown
+* ``AIMLAPI_API_KEY`` set → the AI/ML API Toolbox, which also returns URL
+  lookups as markdown
 * none of them → You.com, keyless free tier (no signup, rate limited per IP)
 
 The keyless tier is what makes a fresh install API-backed with zero config.
@@ -67,8 +69,22 @@ FIRECRAWL_KEYS_URL = (
     "?utm_source=openjarvis&utm_medium=integration"
 )
 
+# AI/ML API Toolbox: one key (the same one the ``aimlapi/`` cloud models use)
+# runs hosted web tools billed per call. The endpoint is fixed on purpose: the
+# key is only ever sent to this exact host, and redirects are not followed.
+AIMLAPI_API_KEY_ENV = "AIMLAPI_API_KEY"
+AIMLAPI_TOOLS_RUN_URL = "https://tools.aimlapi.com/v1/tools/run"
+AIMLAPI_SEARCH_TOOL = "context-dev/web-search"
+AIMLAPI_SCRAPE_TOOL = "context-dev/web-scrape-markdown"
+# Both tools are priced by their result, so every run carries a spending cap.
+# A search or a page scrape costs well under a cent; the cap only stops a
+# runaway call.
+AIMLAPI_MAX_COST_USD = 0.05
+AIMLAPI_SNIPPET_CHARS = 500
+AIMLAPI_KEYS_URL = "https://aimlapi.com/app/keys"
+
 ENGINE_ENV = "OPENJARVIS_WEB_SEARCH_ENGINE"
-ENGINES = ("auto", "youcom", "tavily", "duckduckgo", "serply", "firecrawl")
+ENGINES = ("auto", "youcom", "tavily", "duckduckgo", "serply", "firecrawl", "aimlapi")
 
 # Identifies this client to You.com; sent to You.com hosts only. For higher
 # limits set your own YOUCOM_API_KEY. (Default search uses DuckDuckGo/ddgs and
@@ -110,6 +126,7 @@ class WebSearchTool(BaseTool):
         serply_location: str | None = None,
         firecrawl_api_key: str | None = None,
         firecrawl_api_url: str | None = None,
+        aimlapi_api_key: str | None = None,
     ):
         """Configure the search engine.
 
@@ -136,6 +153,9 @@ class WebSearchTool(BaseTool):
         self._firecrawl_self_hosted = (
             self._firecrawl_api_url != FIRECRAWL_DEFAULT_API_URL
         )
+        self._aimlapi_api_key = (
+            aimlapi_api_key or os.environ.get(AIMLAPI_API_KEY_ENV) or ""
+        ).strip() or None
         self._max_results = max_results
 
         requested = (engine or os.environ.get(ENGINE_ENV) or "auto").strip().lower()
@@ -153,10 +173,10 @@ class WebSearchTool(BaseTool):
 
         Keyed engines come first, in the order they were added, so every
         install that already had a key resolves exactly as it did before:
-        Tavily, then keyed You.com, then Serply, then Firecrawl. The keyless
-        You.com tier is last and remains the zero-config API-backed path, which
-        means a Serply or Firecrawl key only ever wins over having no key at
-        all.
+        Tavily, then keyed You.com, then Serply, then Firecrawl, then AI/ML
+        API. The keyless You.com tier is last and remains the zero-config
+        API-backed path, which means a Serply, Firecrawl or AI/ML API key only
+        ever wins over having no key at all.
         """
         if self._engine != "auto":
             return self._engine
@@ -168,6 +188,8 @@ class WebSearchTool(BaseTool):
             return "serply"
         if self._firecrawl_api_key or self._firecrawl_self_hosted:
             return "firecrawl"
+        if self._aimlapi_api_key:
+            return "aimlapi"
         return "youcom"
 
     @property
@@ -202,6 +224,7 @@ class WebSearchTool(BaseTool):
                     YOUCOM_API_KEY_ENV,
                     SERPLY_API_KEY_ENV,
                     FIRECRAWL_API_KEY_ENV,
+                    AIMLAPI_API_KEY_ENV,
                 ],
                 "engine": engine,
                 "engines": list(ENGINES),
@@ -627,6 +650,133 @@ class WebSearchTool(BaseTool):
             text = text[:max_chars] + "\n\n[Content truncated]"
         return text
 
+    def _aimlapi_run(self, tool: str, tool_input: dict[str, Any]) -> dict[str, Any]:
+        """Run one AI/ML API Toolbox tool and return its ``output`` object.
+
+        The key goes only to :data:`AIMLAPI_TOOLS_RUN_URL` and redirects are
+        not followed, so a 3xx can never carry it to another host. Error
+        messages never include the request, since header validation errors can
+        echo the ``Authorization`` value.
+        """
+        import httpx
+
+        if not self._aimlapi_api_key:
+            raise _WebSearchEngineError(f"{AIMLAPI_API_KEY_ENV} is not set")
+        try:
+            response = httpx.post(
+                AIMLAPI_TOOLS_RUN_URL,
+                json={
+                    "tool": tool,
+                    "input": tool_input,
+                    "max_cost_usd": AIMLAPI_MAX_COST_USD,
+                },
+                headers={
+                    "Authorization": f"Bearer {self._aimlapi_api_key}",
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                },
+                timeout=60.0,
+                follow_redirects=False,
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            if status == 401:
+                raise _WebSearchEngineError(
+                    f"AI/ML API rejected the credential in {AIMLAPI_API_KEY_ENV}"
+                ) from None
+            if status == 402:
+                raise _WebSearchEngineError(
+                    "AI/ML API balance is too low for this run. Top up or "
+                    f"create a new key at {AIMLAPI_KEYS_URL}"
+                ) from None
+            if status == 429:
+                raise _WebSearchEngineError(
+                    "AI/ML API rate limit reached (HTTP 429)"
+                ) from None
+            raise _WebSearchEngineError(
+                f"AI/ML API tool run failed with HTTP {status}"
+            ) from None
+        except (httpx.HTTPError, ValueError) as exc:
+            raise _WebSearchEngineError(
+                f"AI/ML API tool run failed ({type(exc).__name__})"
+            ) from None
+
+        if not isinstance(payload, dict):
+            raise _WebSearchEngineError("AI/ML API returned an unexpected payload")
+        if payload.get("is_error") or payload.get("status") != "completed":
+            raise _WebSearchEngineError(
+                f"AI/ML API tool run did not complete "
+                f"(status {payload.get('status')!r})"
+            )
+        output = payload.get("output")
+        if not isinstance(output, dict):
+            output = {}
+        cost = payload.get("cost")
+        if isinstance(cost, dict) and "actual_usd" in cost:
+            output = {**output, "_cost_usd": cost["actual_usd"]}
+        return output
+
+    @staticmethod
+    def _format_aimlapi_results(output: dict[str, Any]) -> tuple[str, int]:
+        """Render a Toolbox web-search output in the shared result format."""
+        parts: list[str] = []
+        count = 0
+        for item in output.get("results") or []:
+            if not isinstance(item, dict):
+                continue
+            title = item.get("title") or "Untitled"
+            url = item.get("url", "")
+            content = item.get("description") or ""
+            if len(content) > AIMLAPI_SNIPPET_CHARS:
+                content = content[:AIMLAPI_SNIPPET_CHARS].rstrip() + "…"
+            parts.append(f"### {title}\nSource: {url}\nSummary: {content}")
+            count += 1
+        return "\n\n---\n\n".join(parts), count
+
+    def _aimlapi_search(self, query: str, max_results: int) -> ToolResult:
+        """Search via the AI/ML API Toolbox web-search tool."""
+        output = self._aimlapi_run(
+            AIMLAPI_SEARCH_TOOL, {"query": query, "numResults": max_results}
+        )
+        formatted, count = self._format_aimlapi_results(output)
+        metadata: dict[str, Any] = {"num_results": count, "engine": "aimlapi"}
+        if "_cost_usd" in output:
+            metadata["cost_usd"] = output["_cost_usd"]
+        return ToolResult(
+            tool_name="web_search",
+            content=formatted or "No results found.",
+            success=True,
+            metadata=metadata,
+        )
+
+    def _aimlapi_extract(self, url: str, max_chars: int = 6000) -> str | None:
+        """Return the page at ``url`` as markdown via the Toolbox, or ``None``.
+
+        Any failure returns ``None`` and the caller falls back to the local
+        fetch, the same contract as :meth:`_firecrawl_extract`.
+        """
+        if not self._aimlapi_api_key:
+            return None
+        try:
+            output = self._aimlapi_run(
+                AIMLAPI_SCRAPE_TOOL, {"url": url, "useMainContentOnly": True}
+            )
+        except _WebSearchEngineError as exc:
+            logger.warning(
+                "%s; falling back to local HTML extraction",
+                exc,
+            )
+            return None
+        markdown = output.get("markdown")
+        if not markdown:
+            return None
+        text = str(markdown)
+        if len(text) > max_chars:
+            text = text[:max_chars] + "\n\n[Content truncated]"
+        return text
+
     def _duckduckgo_search(self, query: str, max_results: int) -> str:
         """Search using DuckDuckGo as fallback."""
         from ddgs import DDGS
@@ -673,6 +823,26 @@ class WebSearchTool(BaseTool):
                             "url": url,
                             "mode": "fetch",
                             "extractor": "firecrawl_scrape",
+                        },
+                    )
+            if self._resolve_engine() == "aimlapi":
+                ssrf_error = check_ssrf(self._normalize_url(url))
+                if ssrf_error:
+                    return ToolResult(
+                        tool_name="web_search",
+                        content=f"Failed to fetch URL: {ssrf_error}",
+                        success=False,
+                    )
+                extracted = self._aimlapi_extract(url)
+                if extracted:
+                    return ToolResult(
+                        tool_name="web_search",
+                        content=extracted,
+                        success=True,
+                        metadata={
+                            "url": url,
+                            "mode": "fetch",
+                            "extractor": "aimlapi_scrape",
                         },
                     )
             if self._resolve_engine() == "youcom":
@@ -723,6 +893,8 @@ class WebSearchTool(BaseTool):
                 return self._serply_search(query, max_results)
             if engine == "firecrawl":
                 return self._firecrawl_search(query, max_results)
+            if engine == "aimlapi":
+                return self._aimlapi_search(query, max_results)
             return self._tavily_search(query, max_results)
         except _WebSearchEngineError as exc:
             reason = str(exc)

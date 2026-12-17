@@ -349,6 +349,18 @@ def test_web_search_tool_and_tavily_env_are_correlated(
     assert "secret-value" not in str(report.to_dict(show_paths=True))
 
 
+def test_aimlapi_env_is_disclosed_without_its_value(tmp_path, monkeypatch):
+    config = _low_noise_config()
+    config.tools.enabled = "web_search"
+    monkeypatch.setenv("AIMLAPI_API_KEY", "secret-value")
+
+    report = build_data_boundary_report(config, tmp_path)
+
+    findings = {finding.id: finding for finding in report.findings}
+    assert findings["env-credential-aimlapi_api_key"].status == "warn"
+    assert "secret-value" not in str(report.to_dict(show_paths=True))
+
+
 def test_firecrawl_web_search_data_path_includes_url_lookups(tmp_path, monkeypatch):
     """With Firecrawl, URL queries are scraped by the service rather than
     fetched locally, so the finding has to say URLs leave the machine too."""
@@ -1441,6 +1453,7 @@ class TestWebSearchDestination:
             "SERPLY_PROXY_LOCATION",
             "FIRECRAWL_API_KEY",
             "FIRECRAWL_API_URL",
+            "AIMLAPI_API_KEY",
             "OPENJARVIS_WEB_SEARCH_ENGINE",
         ):
             monkeypatch.delenv(key, raising=False)
@@ -1520,6 +1533,15 @@ class TestWebSearchDestination:
         assert "fc.internal;" in destination
         assert "pw" not in destination
 
+    def test_aimlapi_is_named(self, monkeypatch):
+        from ultron.security.data_boundary_audit import _web_search_destination
+
+        self._clear(monkeypatch)
+        monkeypatch.setenv("AIMLAPI_API_KEY", "aiml-test")
+        destination = _web_search_destination()
+        assert destination == "AI/ML API Toolbox web search (tools.aimlapi.com)"
+        assert "aiml-test" not in destination
+
     def test_keyless_self_hosted_firecrawl_is_named(self, monkeypatch):
         from ultron.security.data_boundary_audit import _web_search_destination
 
@@ -1539,6 +1561,7 @@ class TestWebSearchDestination:
             "duckduckgo": "DuckDuckGo",
             "serply": "Serply",
             "firecrawl": "Firecrawl",
+            "aimlapi": "AI/ML API",
         }
         engines = (
             None,
@@ -1548,6 +1571,7 @@ class TestWebSearchDestination:
             "duckduckgo",
             "serply",
             "firecrawl",
+            "aimlapi",
         )
         keys = (
             ("TAVILY_API_KEY", "tvly-key"),
@@ -1555,6 +1579,7 @@ class TestWebSearchDestination:
             ("SERPLY_API_KEY", "srp-key"),
             ("FIRECRAWL_API_KEY", "fc-test"),
             ("FIRECRAWL_API_URL", "http://localhost:3002"),
+            ("AIMLAPI_API_KEY", "aiml-test"),
         )
         for present in itertools.product((False, True), repeat=len(keys)):
             for engine in engines:

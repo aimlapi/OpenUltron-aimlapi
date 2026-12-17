@@ -80,6 +80,15 @@ const CLOUD_PROVIDERS: CloudProvider[] = [
       { id: 'atlascloud/Qwen/Qwen3-235B-A22B-Instruct-2507', desc: 'Qwen3 235B via Atlas Cloud' },
     ],
   },
+  {
+    name: 'AI/ML API',
+    envKey: 'AIMLAPI_API_KEY',
+    models: [
+      { id: 'aimlapi/openai/gpt-4.1-mini', desc: 'GPT-4.1 Mini via AI/ML API' },
+      { id: 'aimlapi/deepseek/deepseek-chat', desc: 'DeepSeek Chat via AI/ML API' },
+      { id: 'aimlapi/anthropic/claude-sonnet-4.6', desc: 'Claude Sonnet 4.6 via AI/ML API' },
+    ],
+  },
 ];
 
 type Tab = 'installed' | 'catalogue' | 'cloud';

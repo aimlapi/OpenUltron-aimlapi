@@ -68,6 +68,18 @@ PRICING: Dict[str, tuple[float, float]] = {
     "atlascloud/zai-org/GLM-4.6": (0.60, 2.20),
     "atlascloud/moonshotai/kimi-k2.5": (0.49, 2.50),
     "atlascloud/minimaxai/minimax-m2.5": (0.295, 1.20),
+    # AI/ML API — an aggregator, keys carry the "aimlapi/" routing prefix.
+    # Rates are USD per 1M tokens, read from the gateway's own catalog:
+    # GET https://api.aimlapi.com/v1/models?include=all (pricing.units,
+    # input/output text token prices "per": 1000000).
+    "aimlapi/openai/gpt-4.1-mini": (0.40, 1.60),
+    "aimlapi/openai/gpt-5.4-mini": (1.587, 9.522),
+    "aimlapi/deepseek/deepseek-chat": (0.15, 0.60),
+    "aimlapi/anthropic/claude-sonnet-4.6": (3.174, 15.87),
+    "aimlapi/google/gemini-2.5-flash": (0.30, 2.50),
+    "aimlapi/zhipu/glm-5.2": (0.31, 2.40),
+    "aimlapi/moonshot/kimi-k2-6": (0.95, 4.00),
+    "aimlapi/minimax/minimax-m3": (0.30, 1.20),
 }
 
 _MINIMAX_M3_LONG_CONTEXT_THRESHOLD = 512_000
@@ -149,6 +161,25 @@ _ATLASCLOUD_POPULAR = [
     "atlascloud/minimaxai/minimax-m2.5",
 ]
 
+# AI/ML API models — prefixed with "aimlapi/" so they can be identified.
+# AI/ML API is an OpenAI-compatible aggregator (https://api.aimlapi.com/v1)
+# whose own model IDs are "vendor/model", so the prefix keeps
+# "aimlapi/anthropic/claude-*" away from the Anthropic SDK. All entries are
+# type=openai/chat-completions models with tools + streaming support in
+# GET https://api.aimlapi.com/v1/models?include=all; any chat ID from there
+# works as "aimlapi/<id>".
+_AIMLAPI_BASE_URL = "https://api.aimlapi.com/v1"
+_AIMLAPI_POPULAR = [
+    "aimlapi/openai/gpt-4.1-mini",
+    "aimlapi/openai/gpt-5.4-mini",
+    "aimlapi/deepseek/deepseek-chat",
+    "aimlapi/anthropic/claude-sonnet-4.6",
+    "aimlapi/google/gemini-2.5-flash",
+    "aimlapi/zhipu/glm-5.2",
+    "aimlapi/moonshot/kimi-k2-6",
+    "aimlapi/minimax/minimax-m3",
+]
+
 # Codex models — prefixed with "codex/" for ChatGPT Plus/Pro subscribers.
 # Uses the Responses API at chatgpt.com, not the standard OpenAI API.
 _CODEX_MODELS = [
@@ -176,6 +207,10 @@ def _is_atlascloud_model(model: str) -> bool:
     return model.startswith("atlascloud/")
 
 
+def _is_aimlapi_model(model: str) -> bool:
+    return model.startswith("aimlapi/")
+
+
 def _is_codex_model(model: str) -> bool:
     return model.startswith("codex/")
 
@@ -187,6 +222,7 @@ def _is_anthropic_model(model: str) -> bool:
         "claude" in model.lower()
         and not _is_openrouter_model(model)
         and not _is_atlascloud_model(model)
+        and not _is_aimlapi_model(model)
     )
 
 
@@ -195,6 +231,7 @@ def _is_google_model(model: str) -> bool:
         "gemini" in model.lower()
         and not _is_openrouter_model(model)
         and not _is_atlascloud_model(model)
+        and not _is_aimlapi_model(model)
     )
 
 
@@ -422,6 +459,7 @@ class CloudEngine(InferenceEngine):
         self._google_client: Any = None
         self._openrouter_client: Any = None
         self._atlascloud_client: Any = None
+        self._aimlapi_client: Any = None
         self._minimax_client: Any = None
         self._deepseek_client: Any = None
         self._codex_client: Any = None
@@ -473,6 +511,17 @@ class CloudEngine(InferenceEngine):
                 self._atlascloud_client = openai.OpenAI(
                     base_url="https://api.atlascloud.ai/v1",
                     api_key=atlascloud_key,
+                )
+            except ImportError:
+                pass
+        aimlapi_key = os.environ.get("AIMLAPI_API_KEY")
+        if aimlapi_key:
+            try:
+                import openai
+
+                self._aimlapi_client = openai.OpenAI(
+                    base_url=_AIMLAPI_BASE_URL,
+                    api_key=aimlapi_key,
                 )
             except ImportError:
                 pass
@@ -1163,6 +1212,75 @@ class CloudEngine(InferenceEngine):
             ]
         return result
 
+    def _generate_aimlapi(
+        self,
+        messages: Sequence[Message],
+        *,
+        model: str,
+        temperature: float,
+        max_tokens: int,
+        **kwargs: Any,
+    ) -> Dict[str, Any]:
+        if self._aimlapi_client is None:
+            raise EngineConnectionError(
+                "AI/ML API client not available — set AIMLAPI_API_KEY"
+            )
+        # Strip the "aimlapi/" prefix to get the gateway's own model ID.
+        actual_model = model.removeprefix("aimlapi/")
+        create_kwargs: Dict[str, Any] = {
+            "model": actual_model,
+            "messages": messages_to_dicts(messages),
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+        }
+        # AI/ML API is OpenAI-compatible: response_format, tools and
+        # tool_choice all pass straight through.
+        response_format = kwargs.pop("response_format", None)
+        if response_format is not None:
+            create_kwargs["response_format"] = response_format
+        tools = kwargs.pop("tools", None)
+        if tools:
+            create_kwargs["tools"] = tools
+        tool_choice = kwargs.pop("tool_choice", None)
+        if tool_choice is not None:
+            create_kwargs["tool_choice"] = tool_choice
+        t0 = time.monotonic()
+        resp = _chat_completion_with_temperature_retry(
+            self._aimlapi_client, create_kwargs
+        )
+        elapsed = time.monotonic() - t0
+        choice = _first_choice_or_raise(resp, provider="AI/ML API", model=actual_model)
+        usage = resp.usage
+        prompt_tokens = usage.prompt_tokens if usage else 0
+        completion_tokens = usage.completion_tokens if usage else 0
+        result: Dict[str, Any] = {
+            "content": choice.message.content or "",
+            "usage": {
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "total_tokens": (usage.total_tokens if usage else 0),
+            },
+            "model": resp.model,
+            "finish_reason": choice.finish_reason or "stop",
+            # Cost is keyed on the prefixed ID so PRICING stays unambiguous
+            # between "aimlapi/minimax/minimax-m3" and MiniMax direct.
+            "cost_usd": estimate_cost(model, prompt_tokens, completion_tokens),
+            "ttft": elapsed,
+        }
+        if getattr(choice.message, "tool_calls", None):
+            result["tool_calls"] = [
+                {
+                    "id": tc.id,
+                    "type": tc.type,
+                    "function": {
+                        "name": tc.function.name,
+                        "arguments": tc.function.arguments,
+                    },
+                }
+                for tc in choice.message.tool_calls
+            ]
+        return result
+
     def _generate_minimax(
         self,
         messages: Sequence[Message],
@@ -1291,6 +1409,8 @@ class CloudEngine(InferenceEngine):
             return self._generate_openrouter(messages, **kw)
         if _is_atlascloud_model(model):
             return self._generate_atlascloud(messages, **kw)
+        if _is_aimlapi_model(model):
+            return self._generate_aimlapi(messages, **kw)
         if _is_minimax_model(model):
             return self._generate_minimax(messages, **kw)
         if _is_deepseek_model(model):
@@ -1324,6 +1444,9 @@ class CloudEngine(InferenceEngine):
                 yield token
         elif _is_atlascloud_model(model):
             async for token in self._stream_atlascloud(messages, **kw):
+                yield token
+        elif _is_aimlapi_model(model):
+            async for token in self._stream_aimlapi(messages, **kw):
                 yield token
         elif _is_minimax_model(model):
             async for token in self._stream_minimax(messages, **kw):
@@ -1717,6 +1840,40 @@ class CloudEngine(InferenceEngine):
             if delta and delta.content:
                 yield delta.content
 
+    async def _stream_aimlapi(
+        self,
+        messages: Sequence[Message],
+        *,
+        model: str,
+        temperature: float,
+        max_tokens: int,
+        **kwargs: Any,
+    ) -> AsyncIterator[str]:
+        if self._aimlapi_client is None:
+            raise EngineConnectionError("AI/ML API client not available")
+        actual_model = model.removeprefix("aimlapi/")
+        create_kwargs: Dict[str, Any] = {
+            "model": actual_model,
+            "messages": messages_to_dicts(messages),
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "stream": True,
+        }
+        # Forward tools / tool_choice (AI/ML API is OpenAI-compatible).
+        tools = kwargs.pop("tools", None)
+        if tools:
+            create_kwargs["tools"] = tools
+        tool_choice = kwargs.pop("tool_choice", None)
+        if tool_choice is not None:
+            create_kwargs["tool_choice"] = tool_choice
+        resp = _chat_completion_with_temperature_retry(
+            self._aimlapi_client, create_kwargs
+        )
+        for chunk in resp:
+            delta = chunk.choices[0].delta if chunk.choices else None
+            if delta and delta.content:
+                yield delta.content
+
     async def _stream_minimax(
         self,
         messages: Sequence[Message],
@@ -1816,6 +1973,18 @@ class CloudEngine(InferenceEngine):
                 raise EngineConnectionError("Atlas Cloud client not available")
             create_kwargs = {
                 "model": model.removeprefix("atlascloud/"),
+                "messages": messages_to_dicts(messages),
+                "max_tokens": max_tokens,
+                "temperature": temperature,
+                "stream": True,
+                **kwargs,
+            }
+        elif _is_aimlapi_model(model):
+            client = self._aimlapi_client
+            if client is None:
+                raise EngineConnectionError("AI/ML API client not available")
+            create_kwargs = {
+                "model": model.removeprefix("aimlapi/"),
                 "messages": messages_to_dicts(messages),
                 "max_tokens": max_tokens,
                 "temperature": temperature,
@@ -2016,6 +2185,8 @@ class CloudEngine(InferenceEngine):
             models.extend(_OPENROUTER_POPULAR)
         if self._atlascloud_client is not None:
             models.extend(_ATLASCLOUD_POPULAR)
+        if self._aimlapi_client is not None:
+            models.extend(_AIMLAPI_POPULAR)
         if self._minimax_client is not None:
             models.extend(_MINIMAX_MODELS)
         if self._deepseek_client is not None:
@@ -2043,6 +2214,8 @@ class CloudEngine(InferenceEngine):
             return self._openrouter_client
         if _is_atlascloud_model(model):
             return self._atlascloud_client
+        if _is_aimlapi_model(model):
+            return self._aimlapi_client
         if _is_minimax_model(model):
             return self._minimax_client
         if _is_deepseek_model(model):
@@ -2075,6 +2248,7 @@ class CloudEngine(InferenceEngine):
             or self._google_client is not None
             or self._openrouter_client is not None
             or self._atlascloud_client is not None
+            or self._aimlapi_client is not None
             or self._minimax_client is not None
             or self._deepseek_client is not None
             or self._codex_client is not None
@@ -2099,6 +2273,10 @@ class CloudEngine(InferenceEngine):
             if hasattr(self._atlascloud_client, "close"):
                 self._atlascloud_client.close()
             self._atlascloud_client = None
+        if self._aimlapi_client is not None:
+            if hasattr(self._aimlapi_client, "close"):
+                self._aimlapi_client.close()
+            self._aimlapi_client = None
         if self._minimax_client is not None:
             if hasattr(self._minimax_client, "close"):
                 self._minimax_client.close()

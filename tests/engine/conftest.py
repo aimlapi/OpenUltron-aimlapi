@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 CLOUD_KEY_ENV_VARS = (
+    "AIMLAPI_API_KEY",
     "ANTHROPIC_API_KEY",
     "ATLASCLOUD_API_KEY",
     "DEEPSEEK_API_KEY",

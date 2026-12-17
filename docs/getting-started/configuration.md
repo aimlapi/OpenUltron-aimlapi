@@ -1164,6 +1164,7 @@ Ultron respects the following environment variables:
 | `GOOGLE_API_KEY` | API key for Google Gemini inference. Required for the `google` engine. |
 | `MINIMAX_API_KEY` | API key for MiniMax cloud inference. Required for the `cloud` engine with MiniMax models (MiniMax-M3, MiniMax-M2.7, MiniMax-M2.7-highspeed, MiniMax-M2.5, MiniMax-M2.5-highspeed). |
 | `ATLASCLOUD_API_KEY` | API key for [Atlas Cloud](https://www.atlascloud.ai) inference. Required for the `cloud` engine with `atlascloud/`-prefixed models (e.g. `atlascloud/openai/gpt-4.1-mini`, `atlascloud/deepseek-ai/deepseek-v3.2`). Atlas Cloud is an OpenAI-compatible aggregator — `GET https://api.atlascloud.ai/v1/models` lists every routable ID. |
+| `AIMLAPI_API_KEY` | API key for [AI/ML API](https://aimlapi.com). Required for the `cloud` engine with `aimlapi/`-prefixed models (e.g. `aimlapi/openai/gpt-4.1-mini`, `aimlapi/deepseek/deepseek-chat`). AI/ML API is an OpenAI-compatible aggregator at `https://api.aimlapi.com/v1`; `GET https://api.aimlapi.com/v1/models?include=all` lists every model, and any entry with `type` `openai/chat-completions` works as `aimlapi/<id>`. The same key enables the `aimlapi` web search engine: when set and no other search key is, `auto` engine selection prefers it over the keyless tier, and URL queries return the page as markdown. Searches and page reads are billed per call to the AI/ML API account, capped at $0.05 each. Keys: [aimlapi.com/app/keys](https://aimlapi.com/app/keys). |
 | `TAVILY_API_KEY` | API key for the Tavily web search engine. Optional — when set, `auto` engine selection prefers Tavily. |
 | `YOUDOTCOM_API_KEY` | API key for the You.com web search engine. Optional — raises the keyless free-tier limits and enables You.com Contents extraction for URL queries. |
 | `SERPLY_API_KEY` | API key for the Serply web search engine, which proxies Google. Optional. When set and no other search key is, `auto` engine selection prefers Serply over the keyless tier. Keys: [serply.io](https://serply.io). |
@@ -1171,9 +1172,9 @@ Ultron respects the following environment variables:
 | `FXMACRODATA_API_KEY` | API key for the `fx_macro_data` tool. Optional: recent USD releases, the USD release calendar and every currency's indicator catalogue work without it. The key unlocks other currencies, full history and FX rates. Keys: [fxmacrodata.com](https://fxmacrodata.com/subscribe). |
 | `FIRECRAWL_API_KEY` | API key for the Firecrawl web search engine. Optional. When set and no other search key is, `auto` engine selection prefers Firecrawl over the keyless tier, and URL queries return the page or PDF as markdown. Keys: [firecrawl.dev](https://www.firecrawl.dev/app/api-keys?utm_source=openjarvis&utm_medium=integration). |
 | `FIRECRAWL_API_URL` | Base URL of the Firecrawl API, for example a [self-hosted Firecrawl](https://docs.firecrawl.dev/contributing/self-host). Optional. Defaults to `https://api.firecrawl.dev`. Any other URL enables the Firecrawl engine without a key, for instances that run without auth. |
-| `OPENJARVIS_WEB_SEARCH_ENGINE` | Web search engine for the `web_search` tool: `auto` (default), `youcom`, `tavily`, `serply`, `firecrawl`, or `duckduckgo`. |
+| `OPENJARVIS_WEB_SEARCH_ENGINE` | Web search engine for the `web_search` tool: `auto` (default), `youcom`, `tavily`, `serply`, `firecrawl`, `aimlapi`, or `duckduckgo`. |
 
-In the desktop app, you can save `ATLASCLOUD_API_KEY` in **Cloud Models** or
+In the desktop app, you can save `ATLASCLOUD_API_KEY` or `AIMLAPI_API_KEY` in **Cloud Models** or
 **Settings → API Keys** instead of setting an environment variable.
 
 ## Next Steps

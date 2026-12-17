@@ -31,6 +31,12 @@ def _no_ambient_firecrawl_key(monkeypatch):
     monkeypatch.delenv("FIRECRAWL_API_URL", raising=False)
 
 
+@pytest.fixture(autouse=True)
+def _no_ambient_aimlapi_key(monkeypatch):
+    """Same guard for the AI/ML API key, which also selects a search engine."""
+    monkeypatch.delenv("AIMLAPI_API_KEY", raising=False)
+
+
 class TestWebSearchTool:
     @pytest.fixture
     def duckduckgo_results(self, monkeypatch):

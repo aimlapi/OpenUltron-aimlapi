@@ -188,6 +188,7 @@ class TestOptionalCredentials:
         assert is_credential_optional("web_search", "YOUDOTCOM_API_KEY") is True
         assert is_credential_optional("web_search", "SERPLY_API_KEY") is True
         assert is_credential_optional("web_search", "FIRECRAWL_API_KEY") is True
+        assert is_credential_optional("web_search", "AIMLAPI_API_KEY") is True
 
     def test_other_tool_keys_stay_required(self):
         from ultron.core.credentials import is_credential_optional

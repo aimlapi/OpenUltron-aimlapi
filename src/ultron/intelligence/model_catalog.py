@@ -1076,6 +1076,134 @@ BUILTIN_MODELS: List[ModelSpec] = [
         },
     ),
     # -----------------------------------------------------------------------
+    # Cloud models — AI/ML API (OpenAI-compatible aggregator)
+    #
+    # IDs carry the "aimlapi/" routing prefix the cloud engine dispatches on.
+    # Context lengths and prices are the gateway's own, read from
+    # GET https://api.aimlapi.com/v1/models?include=all (info.contextLength,
+    # and pricing.units text-token prices in USD per 1M tokens).
+    # -----------------------------------------------------------------------
+    ModelSpec(
+        model_id="aimlapi/openai/gpt-4.1-mini",
+        name="GPT-4.1 Mini (AI/ML API)",
+        parameter_count_b=0.0,
+        context_length=1_000_000,
+        supported_engines=("cloud",),
+        provider="aimlapi",
+        requires_api_key=True,
+        metadata={
+            "architecture": "proprietary",
+            "pricing_input": 0.4,
+            "pricing_output": 1.6,
+            "url": "https://aimlapi.com/models",
+        },
+    ),
+    ModelSpec(
+        model_id="aimlapi/openai/gpt-5.4-mini",
+        name="GPT-5.4 Mini (AI/ML API)",
+        parameter_count_b=0.0,
+        context_length=400_000,
+        supported_engines=("cloud",),
+        provider="aimlapi",
+        requires_api_key=True,
+        metadata={
+            "architecture": "proprietary",
+            "pricing_input": 1.587,
+            "pricing_output": 9.522,
+            "url": "https://aimlapi.com/models",
+        },
+    ),
+    ModelSpec(
+        model_id="aimlapi/deepseek/deepseek-chat",
+        name="DeepSeek Chat (AI/ML API)",
+        parameter_count_b=0.0,
+        context_length=1_048_576,
+        supported_engines=("cloud",),
+        provider="aimlapi",
+        requires_api_key=True,
+        metadata={
+            "architecture": "moe",
+            "pricing_input": 0.15,
+            "pricing_output": 0.6,
+            "url": "https://aimlapi.com/models",
+        },
+    ),
+    ModelSpec(
+        model_id="aimlapi/anthropic/claude-sonnet-4.6",
+        name="Claude Sonnet 4.6 (AI/ML API)",
+        parameter_count_b=0.0,
+        context_length=200_000,
+        supported_engines=("cloud",),
+        provider="aimlapi",
+        requires_api_key=True,
+        metadata={
+            "architecture": "proprietary",
+            "pricing_input": 3.174,
+            "pricing_output": 15.87,
+            "url": "https://aimlapi.com/models",
+        },
+    ),
+    ModelSpec(
+        model_id="aimlapi/google/gemini-2.5-flash",
+        name="Gemini 2.5 Flash (AI/ML API)",
+        parameter_count_b=0.0,
+        context_length=1_000_000,
+        supported_engines=("cloud",),
+        provider="aimlapi",
+        requires_api_key=True,
+        metadata={
+            "architecture": "proprietary",
+            "pricing_input": 0.3,
+            "pricing_output": 2.5,
+            "url": "https://aimlapi.com/models",
+        },
+    ),
+    ModelSpec(
+        model_id="aimlapi/zhipu/glm-5.2",
+        name="GLM-5.2 (AI/ML API)",
+        parameter_count_b=0.0,
+        context_length=1_000_000,
+        supported_engines=("cloud",),
+        provider="aimlapi",
+        requires_api_key=True,
+        metadata={
+            "architecture": "moe",
+            "pricing_input": 0.31,
+            "pricing_output": 2.4,
+            "url": "https://aimlapi.com/models",
+        },
+    ),
+    ModelSpec(
+        model_id="aimlapi/moonshot/kimi-k2-6",
+        name="Kimi K2.6 (AI/ML API)",
+        parameter_count_b=0.0,
+        context_length=262_000,
+        supported_engines=("cloud",),
+        provider="aimlapi",
+        requires_api_key=True,
+        metadata={
+            "architecture": "moe",
+            "pricing_input": 0.95,
+            "pricing_output": 4,
+            "url": "https://aimlapi.com/models",
+        },
+    ),
+    ModelSpec(
+        model_id="aimlapi/minimax/minimax-m3",
+        name="MiniMax M3 (AI/ML API)",
+        parameter_count_b=0.0,
+        context_length=524_288,
+        supported_engines=("cloud",),
+        provider="aimlapi",
+        requires_api_key=True,
+        metadata={
+            "architecture": "moe",
+            "pricing_input": 0.3,
+            "pricing_output": 1.2,
+            "url": "https://aimlapi.com/models",
+        },
+    ),
+    # -----------------------------------------------------------------------
     # Cloud models — Google
     # -----------------------------------------------------------------------
     ModelSpec(
