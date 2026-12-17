@@ -30,13 +30,16 @@ _REDACTED_PLACEHOLDER = "***redacted***"
 # Precedence order matters: first match wins.
 # OpenRouter first because one key unlocks the most models; Anthropic
 # next because it's the highest-quality single-provider option; then
-# OpenAI; then Google (with GEMINI_API_KEY as an alias).
+# OpenAI; then Google (with GEMINI_API_KEY as an alias). AI/ML API is last,
+# so it is picked only when it is the sole cloud key in the environment and
+# never changes the choice for anyone who already has one of the others.
 _KEY_TO_PROVIDER: tuple[tuple[str, str], ...] = (
     ("OPENROUTER_API_KEY", "openrouter"),
     ("ANTHROPIC_API_KEY", "anthropic"),
     ("OPENAI_API_KEY", "openai"),
     ("GOOGLE_API_KEY", "google"),
     ("GEMINI_API_KEY", "google"),
+    ("AIMLAPI_API_KEY", "aimlapi"),
 )
 
 
@@ -191,6 +194,8 @@ _CLOUD_PROVIDER_DEFAULT_MODELS: dict[str, str] = {
     "anthropic": "claude-opus-4-6",
     "openai": "gpt-5",
     "google": "gemini-3-pro",
+    # Tools, vision and streaming per GET https://api.aimlapi.com/v1/models.
+    "aimlapi": "aimlapi/openai/gpt-4.1-mini",
 }
 
 

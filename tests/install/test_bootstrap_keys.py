@@ -12,6 +12,7 @@ ALL_KEYS = (
     "OPENAI_API_KEY",
     "GOOGLE_API_KEY",
     "GEMINI_API_KEY",
+    "AIMLAPI_API_KEY",
 )
 
 
@@ -99,3 +100,36 @@ def test_cloud_provider_repr_redacts_api_key() -> None:
     assert "openrouter" in r
     assert "OPENROUTER_API_KEY" in r
     assert "redacted" in r.lower() or "***" in r
+
+
+def test_aimlapi_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AIMLAPI_API_KEY", "aiml-test")
+    p = _bootstrap.detect_cloud_keys()
+    assert p is not None
+    assert p.provider == "aimlapi"
+    assert p.env_var == "AIMLAPI_API_KEY"
+    assert _bootstrap._CLOUD_PROVIDER_DEFAULT_MODELS["aimlapi"] == (
+        "aimlapi/openai/gpt-4.1-mini"
+    )
+
+
+@pytest.mark.parametrize(
+    "other,provider",
+    [
+        ("OPENROUTER_API_KEY", "openrouter"),
+        ("ANTHROPIC_API_KEY", "anthropic"),
+        ("OPENAI_API_KEY", "openai"),
+        ("GOOGLE_API_KEY", "google"),
+        ("GEMINI_API_KEY", "google"),
+    ],
+)
+def test_aimlapi_never_displaces_an_existing_key(
+    monkeypatch: pytest.MonkeyPatch, other: str, provider: str
+) -> None:
+    monkeypatch.setenv("AIMLAPI_API_KEY", "aiml-test")
+    alone = _bootstrap.detect_cloud_keys()
+    assert alone is not None and alone.provider == "aimlapi"
+    monkeypatch.setenv(other, "existing")
+    p = _bootstrap.detect_cloud_keys()
+    assert p is not None
+    assert p.provider == provider
