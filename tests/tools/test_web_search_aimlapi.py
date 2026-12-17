@@ -111,8 +111,9 @@ class TestResolution:
     def test_never_displaces_an_existing_engine(
         self, monkeypatch, name, value, engine
     ) -> None:
-        monkeypatch.setenv(name, value)
         monkeypatch.setenv("AIMLAPI_API_KEY", "aiml-test")
+        assert WebSearchTool()._resolve_engine() == "aimlapi"
+        monkeypatch.setenv(name, value)
         assert WebSearchTool()._resolve_engine() == engine
 
 
